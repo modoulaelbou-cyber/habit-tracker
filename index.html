@@ -80,6 +80,13 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
 .dchips{flex-basis:100%;display:flex;gap:5px}
 .dchip{flex:1;background:var(--panel2);color:var(--mut);border:1px solid var(--line);border-radius:8px;padding:6px 0;font:inherit;font-size:12px;cursor:pointer}
 .dchip.on{background:var(--acc);color:#06142b;border-color:var(--acc);font-weight:700}
+.dchip.opt{background:transparent;color:var(--acc);border:1px dashed var(--acc);font-weight:700}
+.hrow select{flex-basis:100%;width:100%;min-width:0;background:var(--panel2);color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:8px;font:inherit;font-size:13px}
+.g .hn.sub{padding-left:22px;color:var(--mut)}
+.g .hn.par{font-weight:700}
+.cb.opt{border-style:dashed}
+.cb.auto{pointer-events:none;border-style:dotted}
+.sk.sub{opacity:.85}
 .g td.off{background:rgba(255,255,255,.04);color:#3a5f96;font-size:14px}
 .hrow input{flex:1;background:var(--panel2);color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:9px;font:inherit}
 .hrow .x{background:var(--panel2);color:#ff8d8d;border:1px solid var(--line);border-radius:8px;width:38px;cursor:pointer}
@@ -120,7 +127,7 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
 
 <dialog id="dlg">
   <h3 style="margin-top:0">Mes habitudes</h3>
-  <p class="hint">Renomme (tu peux mettre un emoji), supprime ou ajoute. Sous chaque habitude, touche les jours où elle compte : les autres jours sont grisés et ignorés dans les stats et les séries.</p>
+  <p class="hint">Renomme (tu peux mettre un emoji), supprime ou ajoute. Jours : 1 toucher = compte, 2 = optionnel (pointillés : cochable, mais ne casse pas la série si raté), 3 = repos. Choisis « Sous-catégorie de » pour ranger une habitude sous une autre : la principale se coche toute seule dès qu'une sous-catégorie est faite.</p>
   <div id="hlist"></div>
   <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
     <button class="btn" type="button" data-act="addh">+ Ajouter</button>
@@ -152,6 +159,10 @@ const pct=(a,b)=>b?Math.min(100,Math.round(a/b*100)):0;
 const $=s=>document.querySelector(s);
 const wdOf=k=>(new Date(+k.slice(0,4),+k.slice(5,7)-1,+k.slice(8,10)).getDay()+6)%7;
 const active=(h,k)=>!h.days||h.days.includes(wdOf(k));
+const optDay=(h,k)=>!!(h.opt&&h.opt.includes(wdOf(k)));
+const req=(h,k)=>active(h,k)&&!optDay(h,k);
+const kids=id=>state.habits.filter(x=>x.parent===id);
+const ordered=()=>{const top=state.habits.filter(h=>!h.parent||!state.habits.some(p=>p.id===h.parent&&!p.parent));return top.flatMap(h=>[h,...kids(h.id)]);};
 
 let state=null;
 try{state=JSON.parse(localStorage.getItem(KEY))}catch(e){}
@@ -187,9 +198,10 @@ let view=(()=>{
   return i>=0?i:(TODAY<ALL[0]?0:11);
 })();
 
-const isDone=(k,id)=>(state.done[k]||[]).includes(id);
-const countDay=k=>{const a=state.done[k]||[];return state.habits.filter(h=>active(h,k)&&a.includes(h.id)).length};
-const needDay=k=>state.habits.filter(h=>active(h,k)).length;
+const stored=(k,id)=>(state.done[k]||[]).includes(id);
+const isDone=(k,id)=>stored(k,id)||kids(id).some(c=>stored(k,c.id));
+const countDay=k=>state.habits.filter(h=>active(h,k)&&isDone(k,h.id)).length;
+const needDay=k=>state.habits.filter(h=>req(h,k)).length;
 const needSum=ks=>ks.reduce((s,k)=>s+needDay(k),0);
 function toggle(k,id){
   const arr=state.done[k]||(state.done[k]=[]);
@@ -205,13 +217,16 @@ function streaks(h){
   for(const k of ALL){
     if(k>TODAY)break;
     if(!active(h,k))continue;
-    if(isDone(k,h.id)){run++;best=Math.max(best,run)}else run=0;
+    if(isDone(k,h.id)){run++;best=Math.max(best,run)}else if(!optDay(h,k))run=0;
   }
   let cur=0;
   const past=ALL.filter(k=>k<=TODAY&&active(h,k));
   let idx=past.length-1;
   if(idx>=0&&past[idx]===TODAY&&!isDone(TODAY,h.id))idx--;
-  while(idx>=0&&isDone(past[idx],h.id)){cur++;idx--}
+  while(idx>=0){
+    if(isDone(past[idx],h.id))cur++;else if(!optDay(h,past[idx]))break;
+    idx--;
+  }
   return {cur,best};
 }
 
@@ -220,12 +235,12 @@ const tabs=()=>`<nav class="tabs" id="tabs">${months.map((x,i)=>`<button class="
 const donut=p=>`<div class="donut" style="--p:${p}"><div>${p}%</div></div>`;
 
 function streakCard(){
-  const t=state.habits.map(h=>({h,s:streaks(h)}));
-  return `<section class="card"><h2>🔥 Séries (jours de suite)</h2><div class="sk-grid">${t.map(({h,s})=>`<div class="sk ${s.cur>0?'hot':''}"><span class="skn">${esc(h.name)}</span><b>${s.cur}</b><small>jour${s.cur>1?'s':''} de suite · record ${s.best}</small></div>`).join('')}</div></section>`;
+  const t=ordered().map(h=>({h,s:streaks(h)}));
+  return `<section class="card"><h2>🔥 Séries (jours de suite)</h2><div class="sk-grid">${t.map(({h,s})=>`<div class="sk ${s.cur>0?'hot':''} ${h.parent?'sub':''}"><span class="skn">${h.parent?'↳ ':''}${esc(h.name)}</span><b>${s.cur}</b><small>jour${s.cur>1?'s':''} de suite · record ${s.best}</small></div>`).join('')}</div></section>`;
 }
 
 function renderMonth(){
-  const M=months[view],H=state.habits,n=H.length;
+  const M=months[view],H=ordered(),n=H.length;
   const el=M.keys.filter(k=>k<=TODAY).length;
   const doneTotal=M.keys.reduce((s,k)=>s+countDay(k),0);
   const goal=needSum(M.keys);
@@ -248,12 +263,12 @@ function renderMonth(){
     <tr>${M.keys.map((k,i)=>`<th class="d ${cls(k,i)}">${DAYS[(new Date(M.y,M.m,i+1).getDay()+6)%7]}</th>`).join('')}</tr>
     <tr>${M.keys.map((k,i)=>`<th class="d ${cls(k,i)}">${i+1}</th>`).join('')}</tr>
   </thead>`;
-  const body=`<tbody>${H.map(h=>`<tr><th class="hn">${esc(h.name)}</th>${M.keys.map((k,i)=>active(h,k)?`<td class="${cls(k,i)}"><input type="checkbox" class="cb" data-k="${k}" data-h="${h.id}" ${isDone(k,h.id)?'checked':''} ${k>TODAY?'disabled':''} aria-label="${esc(h.name)} ${k}"></td>`:`<td class="${cls(k,i)} off" title="Jour de repos">–</td>`).join('')}</tr>`).join('')}</tbody>`;
+  const body=`<tbody>${H.map(h=>`<tr><th class="hn ${h.parent?'sub':''} ${kids(h.id).length?'par':''}">${h.parent?'↳ ':''}${esc(h.name)}</th>${M.keys.map((k,i)=>active(h,k)?`<td class="${cls(k,i)}"><input type="checkbox" class="cb ${optDay(h,k)?'opt':''} ${kids(h.id).length&&!stored(k,h.id)?'auto':''}" data-k="${k}" data-h="${h.id}" ${isDone(k,h.id)?'checked':''} ${k>TODAY?'disabled':''} aria-label="${esc(h.name)} ${k}"></td>`:`<td class="${cls(k,i)} off" title="Jour de repos">–</td>`).join('')}</tr>`).join('')}</tbody>`;
   const foot=`<tfoot><tr><th class="hn">Total du jour</th>${M.keys.map((k,i)=>`<td class="${cls(k,i)}">${k>TODAY?'':countDay(k)}</td>`).join('')}</tr></tfoot>`;
 
   const daily=`<div class="bars">${M.keys.map((k,i)=>{
     const nd=needDay(k);
-    const v=(k>TODAY||!nd)?0:Math.round(countDay(k)/nd*100);
+    const v=(k>TODAY||!nd)?0:Math.min(100,Math.round(countDay(k)/nd*100));
     return `<div class="bcol ${k===TODAY?'today':''}" title="${v}%"><div class="bar"><i style="height:${v}%"></i></div><span>${i+1}</span></div>`}).join('')}</div>`;
 
   const weekly=`<div class="bars big">${wk.map((w,j)=>{
@@ -265,11 +280,11 @@ function renderMonth(){
   const rows=H.map(h=>{
     const f=M.keys.filter(k=>active(h,k)&&isDone(k,h.id)).length;
     const s=streaks(h);
-    const tot=M.keys.filter(k=>active(h,k)).length;
-    const ex=M.keys.filter(k=>k<=TODAY&&active(h,k)).length;
+    const tot=M.keys.filter(k=>req(h,k)).length;
+    const ex=M.keys.filter(k=>k<=TODAY&&req(h,k)).length;
     return {h,f,tot,p:pct(f,ex),s};
   });
-  const analysis=`<div class="tblw"><table class="tbl"><thead><tr><th>Habitude</th><th>Fait</th><th>Progression</th><th>%</th><th>🔥 Série</th><th>🏆 Record</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${esc(r.h.name)}</td><td>${r.f}/${r.tot}</td><td><div class="pb"><i style="width:${r.p}%"></i></div></td><td>${r.p}%</td><td>${r.s.cur} j</td><td>${r.s.best} j</td></tr>`).join('')}</tbody></table></div>`;
+  const analysis=`<div class="tblw"><table class="tbl"><thead><tr><th>Habitude</th><th>Fait</th><th>Progression</th><th>%</th><th>🔥 Série</th><th>🏆 Record</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${r.h.parent?'↳ ':''}${esc(r.h.name)}</td><td>${r.f}/${r.tot}</td><td><div class="pb"><i style="width:${r.p}%"></i></div></td><td>${r.p}%</td><td>${r.s.cur} j</td><td>${r.s.best} j</td></tr>`).join('')}</tbody></table></div>`;
 
   const top=[...rows].sort((a,b)=>b.p-a.p||b.f-a.f);
   const rank=`<div class="rank">${top.map((r,i)=>`<div><em>${i+1}</em><span>${esc(r.h.name)}</span><b>${r.p}%</b></div>`).join('')}</div>`;
@@ -294,7 +309,7 @@ function renderMonth(){
 }
 
 function renderYear(){
-  const H=state.habits,n=H.length;
+  const H=ordered(),n=H.length;
   const elapsed=ALL.filter(k=>k<=TODAY).length;
   const doneTotal=ALL.reduce((s,k)=>s+countDay(k),0);
   const goal=needSum(ALL);
@@ -308,7 +323,7 @@ function renderYear(){
 
   const rows=H.map(h=>{
     const f=ALL.filter(k=>active(h,k)&&isDone(k,h.id)).length;
-    const ex=ALL.filter(k=>k<=TODAY&&active(h,k)).length;
+    const ex=ALL.filter(k=>k<=TODAY&&req(h,k)).length;
     return {h,f,p:pct(f,ex),s:streaks(h)};
   }).sort((a,b)=>b.p-a.p||b.f-a.f);
 
@@ -348,7 +363,11 @@ function show(v){
   window.scrollTo(0,0);
 }
 
-const hrow=(id,name,days)=>`<div class="hrow" data-id="${esc(id)}"><input value="${esc(name)}" maxlength="40"><button class="x" type="button" data-act="delh" aria-label="Supprimer">✕</button><div class="dchips">${DAYS.map((d,i)=>`<button type="button" class="dchip ${!days||days.includes(i)?'on':''}" data-act="dchip" data-d="${i}">${d}</button>`).join('')}</div></div>`;
+const hrow=(id,name,days,opt,parent)=>{
+  const st=i=>opt&&opt.includes(i)?'opt':(!days||days.includes(i)?'on':'');
+  const ps=state.habits.filter(p=>p.id!==id&&!p.parent);
+  return `<div class="hrow" data-id="${esc(id)}"><input value="${esc(name)}" maxlength="40"><button class="x" type="button" data-act="delh" aria-label="Supprimer">✕</button><select class="hpar"><option value="">Habitude principale</option>${ps.map(p=>`<option value="${esc(p.id)}" ${p.id===parent?'selected':''}>↳ Sous-catégorie de : ${esc(p.name)}</option>`).join('')}</select><div class="dchips">${DAYS.map((d,i)=>`<button type="button" class="dchip ${st(i)}" data-act="dchip" data-d="${i}">${d}</button>`).join('')}</div></div>`;
+};
 
 document.addEventListener('change',e=>{
   const c=e.target.closest('.cb');
@@ -373,18 +392,23 @@ document.addEventListener('click',e=>{
   if(!b)return;
   const a=b.dataset.act;
   if(a==='view')show(b.dataset.v==='year'?'year':+b.dataset.v);
-  else if(a==='settings'){$('#hlist').innerHTML=state.habits.map(h=>hrow(h.id,h.name,h.days)).join('');$('#dlg').showModal();}
+  else if(a==='settings'){$('#hlist').innerHTML=ordered().map(h=>hrow(h.id,h.name,h.days,h.opt,h.parent)).join('');$('#dlg').showModal();}
   else if(a==='addh'){$('#hlist').insertAdjacentHTML('beforeend',hrow('h'+Date.now()+Math.floor(Math.random()*1000),''));}
   else if(a==='delh'){b.closest('.hrow').remove();}
-  else if(a==='dchip'){b.classList.toggle('on');}
+  else if(a==='dchip'){if(b.classList.contains('on')){b.classList.replace('on','opt')}else if(b.classList.contains('opt')){b.classList.remove('opt')}else b.classList.add('on');}
   else if(a==='cancel'){$('#dlg').close();}
   else if(a==='saveh'){
     const hs=[...document.querySelectorAll('#hlist .hrow')].map(r=>{
-      const days=[...r.querySelectorAll('.dchip.on')].map(c=>+c.dataset.d);
+      const days=[...r.querySelectorAll('.dchip.on,.dchip.opt')].map(c=>+c.dataset.d);
+      const opt=[...r.querySelectorAll('.dchip.opt')].map(c=>+c.dataset.d);
       const o={id:r.dataset.id,name:r.querySelector('input').value.trim()};
       if(days.length&&days.length<7)o.days=days;
+      if(opt.length)o.opt=opt;
+      const par=r.querySelector('.hpar').value;
+      if(par)o.parent=par;
       return o;
     }).filter(h=>h.name);
+    hs.forEach(h=>{const p=hs.find(x=>x.id===h.parent);if(!p||p.parent||hs.some(x=>x.parent===h.id))delete h.parent;});
     if(!hs.length){alert('Garde au moins une habitude.');return;}
     state.habits=hs;state.ht=Date.now();save();$('#dlg').close();render();queueSync();
   }
