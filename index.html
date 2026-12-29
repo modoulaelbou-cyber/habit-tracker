@@ -490,6 +490,27 @@ async function sync(){
 }
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')sync()});
 
+/* ---------- Ajout d'habitudes par lien : #add=<base64 JSON> ---------- */
+(()=>{
+  const m=location.hash.match(/^#add=(.+)$/);
+  if(!m)return;
+  history.replaceState(null,'',location.pathname+location.search);
+  let list;
+  try{list=JSON.parse(decodeURIComponent(escape(atob(m[1].replace(/-/g,'+').replace(/_/g,'/')))))}catch(e){alert('Lien invalide.');return;}
+  if(!Array.isArray(list))return;
+  const t=Date.now();let n=0;
+  list.forEach((h,i)=>{
+    if(!h||!h.name||state.habits.some(x=>x.name===h.name))return;
+    const o={id:'h'+t+i,name:String(h.name).slice(0,40)};
+    if(Array.isArray(h.days)&&h.days.length&&h.days.length<7)o.days=h.days.filter(d=>d>=0&&d<7);
+    if(Array.isArray(h.opt)&&h.opt.length)o.opt=h.opt.filter(d=>o.days?o.days.includes(d):true);
+    if(h.parent&&state.habits.some(x=>x.id===h.parent&&!x.parent))o.parent=h.parent;
+    const at=o.parent?state.habits.map(x=>x.id===o.parent||x.parent===o.parent).lastIndexOf(true)+1:state.habits.length;
+    state.habits.splice(at,0,o);n++;
+  });
+  if(n){state.ht=t;save();queueSync();setTimeout(()=>alert('✓ '+n+' habitude'+(n>1?'s':'')+' ajoutée'+(n>1?'s':'')),300);}
+})();
+
 show(view);
 if(SYNC.token)sync();
 })();
